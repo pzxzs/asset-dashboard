@@ -1,71 +1,41 @@
-type AlphaVantageDailyResponse = {
-  'Time Series (Daily)'?: Record<
+type AlphaVantageMonthlyResponse = {
+  'Monthly Adjusted Time Series'?: Record<
     string,
     {
-      '1. open': string
-      '2. high': string
-      '3. low': string
       '4. close': string
-      '5. volume': string
+      '5. adjusted close': string
     }
   >
-  Note?: string
-  Information?: string
-  'Error Message'?: string
 }
 
 export type BenchmarkRow = {
   symbol: string
   price_date: string
   close_price: number
+  adjusted_close: number
   source: string
 }
 
-export async function fetchSPYDaily(): Promise<BenchmarkRow[]> {
+export async function fetchSPYMonthly(): Promise<BenchmarkRow[]> {
   const apiKey = process.env.ALPHAVANTAGE_API_KEY
-
-  if (!apiKey) {
-    throw new Error('ALPHAVANTAGE_API_KEY가 없습니다.')
-  }
 
   const url =
     `https://www.alphavantage.co/query` +
-    `?function=TIME_SERIES_DAILY` +
+    `?function=TIME_SERIES_MONTHLY_ADJUSTED` + // 🔥 핵심 변경
     `&symbol=SPY` +
-    `&outputsize=compact` +
     `&apikey=${apiKey}`
 
   const res = await fetch(url, { cache: 'no-store' })
+  const json = (await res.json()) as AlphaVantageMonthlyResponse
 
-  if (!res.ok) {
-    throw new Error(`Alpha Vantage 요청 실패: ${res.status}`)
-  }
+  const series = json['Monthly Adjusted Time Series']
+  if (!series) throw new Error('데이터 없음')
 
-  const json = (await res.json()) as AlphaVantageDailyResponse
-
-  if (json.Note) {
-    throw new Error(`Alpha Vantage 제한: ${json.Note}`)
-  }
-
-  if (json.Information) {
-    throw new Error(`Alpha Vantage 정보: ${json.Information}`)
-  }
-
-  if (json['Error Message']) {
-    throw new Error(`Alpha Vantage 오류: ${json['Error Message']}`)
-  }
-
-  const series = json['Time Series (Daily)']
-  if (!series) {
-    throw new Error('일별 시계열 데이터가 없습니다.')
-  }
-
-  const rows = Object.entries(series).map(([date, values]) => ({
+  return Object.entries(series).map(([date, v]) => ({
     symbol: 'SPY',
     price_date: date,
-    close_price: Number(values['4. close']),
-    source: 'alphavantage-spy',
+    close_price: Number(v['4. close']),
+    adjusted_close: Number(v['5. adjusted close']), // 🔥 핵심
+    source: 'alphavantage-adjusted',
   }))
-
-  return rows.sort((a, b) => a.price_date.localeCompare(b.price_date))
 }

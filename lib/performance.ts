@@ -1,3 +1,4 @@
+
 import type { AssetSnapshot } from '@/lib/types'
 
 type PerformanceSummary = {
@@ -63,26 +64,36 @@ function getStartOfYearSnapshot(snapshots: AssetSnapshot[]) {
   return sameYearSnapshots.length > 0 ? sameYearSnapshots[0] : null
 }
 
-function calculateCAGR(snapshots: AssetSnapshot[]): number | null {
+function calculateAnnualizedReturn(snapshots: AssetSnapshot[]): number | null {
   if (snapshots.length < 2) return null
 
   const sorted = sortSnapshotsAsc(snapshots)
   const first = sorted[0]
   const last = sorted[sorted.length - 1]
 
-  const startValue = Number(first.total_assets)
-  const endValue = Number(last.total_assets)
-
-  if (startValue <= 0 || endValue <= 0) return null
-
   const startDate = new Date(first.snapshot_date).getTime()
   const endDate = new Date(last.snapshot_date).getTime()
-
   const diffYears = (endDate - startDate) / (1000 * 60 * 60 * 24 * 365.25)
 
   if (diffYears <= 0) return null
 
-  return Math.pow(endValue / startValue, 1 / diffYears) - 1
+  let compounded = 1
+  let hasValidReturn = false
+
+  for (let i = 1; i < sorted.length; i++) {
+    const periodReturn = calculatePeriodReturn(sorted[i - 1], sorted[i])
+
+    if (periodReturn !== null) {
+      compounded *= 1 + periodReturn
+      hasValidReturn = true
+    }
+  }
+
+  if (!hasValidReturn || compounded <= 0) {
+    return null
+  }
+
+  return Math.pow(compounded, 1 / diffYears) - 1
 }
 
 function calculateMaxDrawdown(snapshots: AssetSnapshot[]): number | null {
@@ -153,7 +164,7 @@ export function calculatePerformanceSummary(
       first && first.id !== latest.id
         ? calculatePeriodReturn(first, latest)
         : null,
-    cagr: calculateCAGR(sorted),
+    cagr: calculateAnnualizedReturn(sorted),
     maxDrawdown: calculateMaxDrawdown(sorted),
   }
 }

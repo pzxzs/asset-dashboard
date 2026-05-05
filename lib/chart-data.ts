@@ -1,250 +1,109 @@
-import type { AssetSnapshot, BenchmarkPrice, Goal } from '@/lib/types'
+import type { AssetSnapshot, BenchmarkPrice } from '@/lib/types'
 
-export type PeriodFilter =
-  | 'all'
-  | 'month'
-  | 'ytd'
-  | '1y'
-  | '5y'
-  | 'cumulative'
-  | 'custom'
+export type PeriodFilter = 'all' | 'ytd' | '1y' | '5y' | 'custom'
 
-export type ChartMode = 'amount' | 'compare'
-
-export type AssetChartPoint = {
+type ChartPoint = {
   date: string
   totalAssets: number
+  spy: number | null
   normalizedAsset: number | null
-  benchmarkClose: number | null
-  normalizedBenchmark: number | null
-  goalValue: number | null
-  normalizedGoal: number | null
-}
-
-type CustomRange = {
-  startDate: string
-  endDate: string
-}
-
-function parseYmdToUtcDate(ymd: string) {
-  const [y, m, d] = ymd.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d))
-}
-
-function formatUtcDateToYmd(date: Date) {
-  const y = date.getUTCFullYear()
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
-  const d = String(date.getUTCDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-
-function subtractDaysYmd(ymd: string, days: number) {
-  const date = parseYmdToUtcDate(ymd)
-  date.setUTCDate(date.getUTCDate() - days)
-  return formatUtcDateToYmd(date)
-}
-
-function sortSnapshotsAsc(snapshots: AssetSnapshot[]) {
-  return [...snapshots].sort((a, b) =>
-    a.snapshot_date.localeCompare(b.snapshot_date)
-  )
-}
-
-function sortBenchmarksAsc(benchmarks: BenchmarkPrice[]) {
-  return [...benchmarks].sort((a, b) =>
-    a.price_date.localeCompare(b.price_date)
-  )
-}
-
-function filterSnapshotsByPeriod(
-  snapshots: AssetSnapshot[],
-  period: PeriodFilter,
-  customRange?: CustomRange
-) {
-  if (snapshots.length === 0) return []
-
-  if (period === 'all' || period === 'cumulative') {
-    return snapshots
-  }
-
-  const latest = snapshots[snapshots.length - 1]
-  const latestDate = parseYmdToUtcDate(latest.snapshot_date)
-
-  if (period === 'month') {
-    const latestYear = latestDate.getUTCFullYear()
-    const latestMonth = latestDate.getUTCMonth()
-
-    return snapshots.filter((snapshot) => {
-      const d = parseYmdToUtcDate(snapshot.snapshot_date)
-      return (
-        d.getUTCFullYear() === latestYear &&
-        d.getUTCMonth() === latestMonth
-      )
-    })
-  }
-
-  if (period === 'ytd') {
-    const latestYear = latestDate.getUTCFullYear()
-
-    return snapshots.filter((snapshot) => {
-      const d = parseYmdToUtcDate(snapshot.snapshot_date)
-      return d.getUTCFullYear() === latestYear
-    })
-  }
-
-  if (period === '1y') {
-    const cutoff = new Date(latestDate)
-    cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1)
-    const cutoffYmd = formatUtcDateToYmd(cutoff)
-
-    return snapshots.filter((snapshot) => snapshot.snapshot_date >= cutoffYmd)
-  }
-
-  if (period === '5y') {
-    const cutoff = new Date(latestDate)
-    cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 5)
-    const cutoffYmd = formatUtcDateToYmd(cutoff)
-
-    return snapshots.filter((snapshot) => snapshot.snapshot_date >= cutoffYmd)
-  }
-
-  if (period === 'custom') {
-    if (!customRange?.startDate || !customRange?.endDate) {
-      return snapshots
-    }
-
-    return snapshots.filter(
-      (snapshot) =>
-        snapshot.snapshot_date >= customRange.startDate &&
-        snapshot.snapshot_date <= customRange.endDate
-    )
-  }
-
-  return snapshots
-}
-
-function buildBenchmarkMap(benchmarks: BenchmarkPrice[]) {
-  const map = new Map<string, number>()
-
-  for (const item of benchmarks) {
-    map.set(item.price_date, Number(item.close_price))
-  }
-
-  return map
-}
-
-function getBenchmarkNearDate(
-  benchmarkMap: Map<string, number>,
-  date: string,
-  maxLookbackDays = 31
-): number | null {
-  for (let i = 0; i <= maxLookbackDays; i++) {
-    const target = subtractDaysYmd(date, i)
-    const value = benchmarkMap.get(target)
-
-    if (value !== undefined) {
-      return value
-    }
-  }
-
-  return null
-}
-
-function getLinearGoalValue(goal: Goal, date: string) {
-  const startDate = parseYmdToUtcDate(goal.start_date).getTime()
-  const endDate = parseYmdToUtcDate(goal.target_date).getTime()
-  const currentDate = parseYmdToUtcDate(date).getTime()
-
-  const totalMs = endDate - startDate
-  if (totalMs <= 0) return Number(goal.target_asset)
-
-  const progress = (currentDate - startDate) / totalMs
-  const clamped = Math.max(0, Math.min(progress, 1))
-
-  return (
-    Number(goal.start_asset) +
-    (Number(goal.target_asset) - Number(goal.start_asset)) * clamped
-  )
-}
-
-function getCompoundGoalValue(goal: Goal, date: string) {
-  const startDate = parseYmdToUtcDate(goal.start_date).getTime()
-  const endDate = parseYmdToUtcDate(goal.target_date).getTime()
-  const currentDate = parseYmdToUtcDate(date).getTime()
-
-  const totalMs = endDate - startDate
-  if (totalMs <= 0) return Number(goal.target_asset)
-
-  const progress = (currentDate - startDate) / totalMs
-  const clamped = Math.max(0, Math.min(progress, 1))
-
-  const startAsset = Number(goal.start_asset)
-  const targetAsset = Number(goal.target_asset)
-
-  if (startAsset <= 0 || targetAsset <= 0) {
-    return getLinearGoalValue(goal, date)
-  }
-
-  return startAsset * Math.pow(targetAsset / startAsset, clamped)
-}
-
-function getGoalValue(goal: Goal | null, date: string) {
-  if (!goal) return null
-
-  if (goal.growth_mode === 'compound') {
-    return getCompoundGoalValue(goal, date)
-  }
-
-  return getLinearGoalValue(goal, date)
+  normalizedSPY: number | null
 }
 
 export function buildAssetChartData(
   snapshots: AssetSnapshot[],
   benchmarks: BenchmarkPrice[],
-  goal: Goal | null,
+  _goal: any,
   period: PeriodFilter,
-  customRange?: CustomRange
-): AssetChartPoint[] {
-  const sortedSnapshots = sortSnapshotsAsc(snapshots)
-  const filteredSnapshots = filterSnapshotsByPeriod(
-    sortedSnapshots,
-    period,
-    customRange
+  customRange: { startDate?: string; endDate?: string }
+): ChartPoint[] {
+  if (!snapshots.length) return []
+
+  // 1️⃣ 정렬
+  const sorted = [...snapshots].sort((a, b) =>
+    a.snapshot_date.localeCompare(b.snapshot_date)
   )
-  const sortedBenchmarks = sortBenchmarksAsc(benchmarks)
 
-  if (filteredSnapshots.length === 0) return []
+  // 2️⃣ SPY 월별 map (🔥 여기만 핵심 수정)
+  const spyMap = new Map<string, number>()
 
-  const benchmarkMap = buildBenchmarkMap(sortedBenchmarks)
+  for (const b of benchmarks) {
+    if (b.symbol === 'SPY') {
+      const key = b.price_date.slice(0, 7)
+      spyMap.set(key, (b as any).adjusted_close ?? b.close_price)
+    }
+  }
 
-  const firstSnapshotDate = filteredSnapshots[0].snapshot_date
-  const baseAsset = Number(filteredSnapshots[0].total_assets)
-  const baseBenchmark = getBenchmarkNearDate(benchmarkMap, firstSnapshotDate, 31)
-  const baseGoal = getGoalValue(goal, firstSnapshotDate)
+  // 3️⃣ forward fill
+  let lastSPY: number | null = null
 
-  return filteredSnapshots.map((snapshot) => {
-    const totalAssets = Number(snapshot.total_assets)
-    const benchmarkClose = getBenchmarkNearDate(
-      benchmarkMap,
-      snapshot.snapshot_date,
-      31
-    )
-    const goalValue = getGoalValue(goal, snapshot.snapshot_date)
+  const data = sorted.map((s) => {
+    const key = s.snapshot_date.slice(0, 7)
+    const spy = spyMap.get(key)
+
+    if (spy !== undefined && spy !== null) {
+      lastSPY = spy
+    }
 
     return {
-      date: snapshot.snapshot_date,
-      totalAssets,
-      normalizedAsset: baseAsset > 0 ? (totalAssets / baseAsset) * 100 : null,
-      benchmarkClose,
-      normalizedBenchmark:
-        baseBenchmark !== null && benchmarkClose !== null
-          ? (benchmarkClose / baseBenchmark) * 100
-          : null,
-      goalValue,
-      normalizedGoal:
-        baseGoal !== null && goalValue !== null
-          ? (goalValue / baseGoal) * 100
-          : null,
+      date: s.snapshot_date,
+      totalAssets: Number(s.total_assets),
+      spy: lastSPY,
     }
+  })
+
+  // 4️⃣ 기준점 (기존 방식 그대로)
+  const firstValid =
+    data.find((d) => d.spy !== null) ?? data[0]
+
+  const baseAsset = firstValid.totalAssets
+  const baseSPY = firstValid.spy ?? 1
+
+  // 5️⃣ 정규화
+  const normalized = data.map((d) => ({
+    ...d,
+    normalizedAsset:
+      baseAsset ? (d.totalAssets / baseAsset) * 100 : null,
+
+    normalizedSPY:
+      baseSPY && d.spy !== null
+        ? (d.spy / baseSPY) * 100
+        : null,
+  }))
+
+  // 6️⃣ 기간 필터
+  if (period === 'all') return normalized
+
+  const latestDate = new Date(normalized[normalized.length - 1].date)
+
+  let startDate: Date | null = null
+
+  if (period === 'ytd') {
+    startDate = new Date(latestDate.getFullYear(), 0, 1)
+  }
+
+  if (period === '1y') {
+    startDate = new Date(latestDate)
+    startDate.setFullYear(startDate.getFullYear() - 1)
+  }
+
+  if (period === '5y') {
+    startDate = new Date(latestDate)
+    startDate.setFullYear(startDate.getFullYear() - 5)
+  }
+
+  if (period === 'custom' && customRange.startDate && customRange.endDate) {
+    return normalized.filter((d) => {
+      return (
+        d.date >= customRange.startDate! &&
+        d.date <= customRange.endDate!
+      )
+    })
+  }
+
+  if (!startDate) return normalized
+
+  return normalized.filter((d) => {
+    return new Date(d.date) >= startDate!
   })
 }

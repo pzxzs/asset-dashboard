@@ -1,3 +1,4 @@
+
 import type { AssetSnapshot, BenchmarkPrice } from '@/lib/types'
 
 export type TwrMwrSummary = {
@@ -25,6 +26,13 @@ export type RelativePerformanceSummary = {
   my1Y: number | null
   spy1Y: number | null
   alpha1Y: number | null
+}
+
+export type PreviousDecemberAssetChange = {
+  amount: number | null
+  rate: number | null
+  baseDate: string | null
+  baseAssets: number | null
 }
 
 function sortSnapshotsAsc(snapshots: AssetSnapshot[]) {
@@ -304,6 +312,85 @@ export function calculateDrawdownDetail(
     recoveryDate,
     isRecovered,
   }
+}
+
+export function calculatePreviousDecemberAssetChange(
+  snapshots: AssetSnapshot[]
+): PreviousDecemberAssetChange {
+  const sorted = sortSnapshotsAsc(snapshots)
+
+  if (sorted.length === 0) {
+    return {
+      amount: null,
+      rate: null,
+      baseDate: null,
+      baseAssets: null,
+    }
+  }
+
+  const latest = sorted[sorted.length - 1]
+  const previousYear = String(Number(latest.snapshot_date.slice(0, 4)) - 1)
+  const targetDate = `${previousYear}-12-31`
+  const base = getNearestSnapshotOnOrBefore(sorted, targetDate)
+
+  if (!base || !base.snapshot_date.startsWith(previousYear)) {
+    return {
+      amount: null,
+      rate: null,
+      baseDate: null,
+      baseAssets: null,
+    }
+  }
+
+  const latestAssets = Number(latest.total_assets)
+  const baseAssets = Number(base.total_assets)
+
+  return {
+    amount: latestAssets - baseAssets,
+    rate: baseAssets > 0 ? latestAssets / baseAssets - 1 : null,
+    baseDate: base.snapshot_date,
+    baseAssets,
+  }
+}
+
+export function calculateProjectedAsset(
+  snapshots: AssetSnapshot[],
+  targetDate: string
+): number | null {
+  const sorted = sortSnapshotsAsc(snapshots)
+
+  if (sorted.length < 2 || !targetDate) {
+    return null
+  }
+
+  const latest = sorted[sorted.length - 1]
+  if (targetDate <= latest.snapshot_date) {
+    return Number(latest.total_assets)
+  }
+
+  const twr = calculateTwrSummary(sorted)
+  if (twr.twrCumulative === null) {
+    return null
+  }
+
+  const first = sorted[0]
+  const startDate = parseYmdToUtcDate(first.snapshot_date).getTime()
+  const latestDate = parseYmdToUtcDate(latest.snapshot_date).getTime()
+  const historyYears = (latestDate - startDate) / (1000 * 60 * 60 * 24 * 365.25)
+
+  if (historyYears <= 0) {
+    return null
+  }
+
+  const annualizedReturn = Math.pow(1 + twr.twrCumulative, 1 / historyYears) - 1
+  const futureDate = parseYmdToUtcDate(targetDate).getTime()
+  const futureYears = (futureDate - latestDate) / (1000 * 60 * 60 * 24 * 365.25)
+
+  if (futureYears <= 0) {
+    return Number(latest.total_assets)
+  }
+
+  return Number(latest.total_assets) * Math.pow(1 + annualizedReturn, futureYears)
 }
 
 function calculateSimpleReturn(start: number, end: number) {
