@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { fetchSPYDaily } from '@/lib/fetch-spy'
+import { fetchSPYMonthly } from '@/lib/fetch-spy'
 
 export async function GET(request: Request) {
   try {
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const rows = await fetchSPYDaily()
+    const rows = await fetchSPYMonthly()
 
     const { error } = await supabaseAdmin
       .from('benchmark_prices')
