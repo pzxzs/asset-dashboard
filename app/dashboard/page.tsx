@@ -50,7 +50,6 @@ import {
 import {
   buildAssetChartData,
   type PeriodFilter,
-  type ChartMode,
 } from '@/lib/chart-data'
 import { buildMonthlyReturnTable } from '@/lib/return-tables'
 import {
@@ -72,6 +71,8 @@ const pretendard = localFont({
 })
 
 
+
+type ChartMode = 'amount' | 'compare'
 
 type DashboardChartMode = ChartMode | 'goal' | 'projection'
 
@@ -1095,7 +1096,7 @@ setBenchmarks(spy.data || [])
 
           <div className="h-[320px] w-full md:h-[500px]">
             <ResponsiveContainer>
-              <AreaChart data={visibleChartData}>
+              <AreaChart data={visibleChartData as any}>
                 <defs>
                   <linearGradient id="grad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#3182f6" stopOpacity={0.22} />
